@@ -1,4 +1,4 @@
-# ⬡ ContextForge — Production-Ready Beyond-YaRN LLM Chat
+# ContextForge — Production-Ready Beyond-YaRN LLM Chat
 
 **Hierarchical Context Compression (HCC)** — extends LLM context at the inference/application layer.  
 No fine-tuning. No GPU. Works with any model via Groq's free API.
