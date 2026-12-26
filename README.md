@@ -1,230 +1,114 @@
-# ContextForge — Production-Ready Beyond-YaRN LLM Chat
+# ContextForge
 
-**Hierarchical Context Compression (HCC)** — extends LLM context at the inference/application layer.  
-No fine-tuning. No GPU. Works with any model via Groq's free API.
+ContextForge is a React and Express chat application for Groq models. When a conversation exceeds the input budget, the backend keeps recent messages and retrieves earlier turns that match the latest question. The context meter shows token usage and retrieval statistics for the last completed request.
 
----
+## Local setup
 
-## Web workspace
+Use Node.js 22 and npm. Run these commands from a terminal.
 
-Open **Context lab** to rank paragraphs with the backend's TF-IDF retrieval engine. The lab processes text in a temporary store for each request and does not call Groq. **Use in chat** copies the selected passages into the draft for review.
-
-For live chat, set a Groq key in **Settings** or configure the backend environment. The browser keeps a user-supplied key in session storage. Chat history, including sent file contents, and the system prompt persist in local storage. Use **Search chats** (Ctrl+K) to reopen conversations. Example chats are built in and become separate conversations when continued.
-
-The context meter describes the last completed request. Open it to inspect token usage and any retrieval or compression statistics returned by the server. HCC can be switched off in the composer.
-
-For custom local ports, set backend environment variables `PORT`, `CF_HOST` and `ALLOWED_ORIGINS`. Set the frontend development variable `CF_PROXY` to the backend URL and run `npm run dev -- --port 5174` for a preview at http://localhost:5174.
-
-## Quick Start (Local Dev)
-
-```bash
-# 1. Get a free Groq key → https://console.groq.com/keys
-
-# 2. Clone & install
+```sh
 git clone https://github.com/Bharadwaj35498/ContextForge.git
 cd ContextForge
-cp backend/.env.example backend/.env
-# Edit backend/.env — paste your GROQ_API_KEY (or leave blank for BYOK mode)
-
-# 3. Start backend
-cd backend && npm install && node server.js   # → :3001
-
-# 4. Start frontend (new terminal)
-cd frontend && npm install && npm run dev     # → :5173
+npm ci --prefix backend
+npm ci --prefix frontend
 ```
 
-Open `http://localhost:5173`. Done.
+Run each service in a separate terminal from the repository root.
 
----
+| Service | Command | URL |
+| --- | --- | --- |
+| Express API | `npm start --prefix backend` | [Health check](http://localhost:3001/health) |
+| Vite frontend | `npm run dev --prefix frontend` | [Open ContextForge](http://localhost:5173) |
 
-## Production Deploy — Docker (Recommended)
+On Windows, `.\Start-ContextForge.ps1` starts both services on alternate ports. Open [localhost:5174](http://localhost:5174). The API listens on `127.0.0.1:3002`.
 
-```bash
-# 1. Build frontend
-cd frontend && npm install && npm run build && cd ..
+### Try retrieval without a key
 
-# 2. Configure environment
-cp backend/.env.example .env
-# Edit .env: set GROQ_API_KEY, ALLOWED_ORIGINS=https://yourdomain.com
+Open **Context lab** and select **Run retrieval**. The sample query asks about the Redis cache expiration. The lab ranks up to three matching paragraphs and compares their estimated token count with the full document.
 
-# 3. Launch
-docker-compose up -d --build
+The lab runs on the Express server without calling Groq. **Use in chat** copies the question and selected passages into an editable draft.
 
-# App is live at http://localhost (nginx on port 80)
-```
+### Connect to Groq
 
-**Health check:** `curl http://localhost/health`
+For a personal key, open **Settings**, enter a [Groq API key](https://console.groq.com/keys), select **Test connection**, then **Save settings**. The browser keeps the key in session storage for that tab.
 
----
+For a shared server key, set `GROQ_API_KEY` in `backend/.env` and restart the API. All clients then use that key. Restrict access to the server before sharing it.
 
-## Production Deploy — Manual (VPS / Railway / Render)
+The model picker filters the [configured models](backend/utils/hcc.js) against Groq's model list. If Groq rejects a listed model, select another and retry the same message.
 
-### Backend (Node.js service)
-```bash
-cd backend
-npm install
-# Set env vars in your platform dashboard
-node server.js                          # or: npm run pm2 (uses PM2 cluster mode)
-```
+## Context management
 
-### Frontend (static files)
-```bash
-cd frontend
-VITE_API_URL=https://api.yourdomain.com npm run build
-# Deploy dist/ to Vercel / Netlify / nginx / S3+CloudFront
-```
+The **HCC** toggle controls how the backend selects messages for the model. With HCC off, the backend forwards the full conversation. With HCC on, retrieval starts checking the budget once the request contains at least five messages.
 
----
+1. Estimate the input budget as 82% of the model's context window, less the system prompt and 1,500 tokens reserved for the reply.
+2. Send the full history if it fits. Otherwise, retain the six most recent messages by default.
+3. Rank older messages by TF-IDF cosine similarity to the latest user message. Add matching turns that fit the remaining budget in chronological order.
 
-## Architecture
+Retrieval depends on shared terms. A paraphrased question can miss a relevant message. The model's context window stays fixed.
 
-```
-contextforge/
-├── backend/
-│   ├── server.js               Express app — security, routing, graceful shutdown
-│   ├── config/env.js           Zod-validated env config, fails fast on bad config
-│   ├── middleware/
-│   │   ├── apiKey.js           BYOK + server-key auth (auto-detected from env)
-│   │   ├── rateLimiter.js      Per-IP rate limiting (global + per-chat-endpoint)
-│   │   └── validate.js         Zod input validation for all endpoints
-│   ├── utils/
-│   │   ├── hcc.js              HCC pipeline — compress, retry, fallback
-│   │   ├── tokenizer.js        Accurate token counting via gpt-tokenizer
-│   │   ├── retry.js            Exponential backoff with Retry-After support
-│   │   └── logger.js           Structured JSON logging via pino
-│   └── ecosystem.config.js     PM2 cluster config
-│
-├── frontend/
-│   └── src/
-│       ├── App.jsx             Chat orchestrator + server config awareness
-│       ├── hooks/useApi.js     Centralized fetch + server config hook
-│       └── components/
-│           ├── Sidebar.jsx     Settings (auto-hides API key in server-key mode)
-│           ├── ChatMessage.jsx Message renderer with code block highlighting
-│           ├── ContextBar.jsx  Real-time context window visualizer
-│           ├── ErrorBoundary   Crash recovery UI
-│           └── OfflineBanner   Network status detection
-│
-├── Dockerfile                  Non-root, health-checked container
-├── docker-compose.yml          API + nginx serving built frontend
-├── nginx.conf                  Reverse proxy + security headers + SPA fallback
-└── .gitignore                  Never commits .env, node_modules, dist
-```
+Chat history, sent file contents and the system prompt persist in browser local storage. The backend keeps retrieval indexes in process memory. Restarting the API clears those indexes.
 
----
+See [context selection](backend/utils/ragMemory.js), [ranking](backend/utils/vectorStore.js) and [token estimates](backend/utils/tokenizer.js).
 
-## HCC vs YaRN — What's Different
+## API
 
-| Aspect | YaRN | ContextForge HCC |
-|---|---|---|
-| Layer | Model (training) | Application (inference) |
-| Requires fine-tuning | ✅ Yes (400+ steps, A100) | ❌ No |
-| Works with any API | ❌ No | ✅ Yes |
-| Method | RoPE NTK-by-parts + attention scaling | Hierarchical semantic compression |
-| Fallback on failure | N/A | Hard-truncate (keeps recent messages) |
-| GPU needed | Yes | No |
+The local API base URL is `http://localhost:3001`. Send JSON request bodies with `Content-Type: application/json`. For routes marked **Key**, include `X-Groq-Api-Key` unless the server supplies the key.
 
----
+| Method | Path | Key | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health` | No | Check API status and uptime |
+| GET | `/api/config` | No | Read key mode, model registry and request limits |
+| GET | `/api/models` | Yes | Read the configured model registry |
+| POST | `/api/connection` | Yes | Check the key and list matching Groq models |
+| POST | `/api/chat` | Yes | Generate a reply |
+| POST | `/api/lab` | No | Rank paragraphs in `text` against a `query` |
+| POST | `/api/tokenize` | Yes | Estimate the token count of `text` |
 
-## API Reference
+### Chat request
 
-### `GET /health`
-No auth required.
-```json
-{ "status": "ok", "uptime": 42, "mode": "byok", "env": "production" }
-```
+Send the conversation history with each request. Use a distinct `X-Session-Id` per conversation and reuse it across turns.
 
-### `GET /api/config`
-Returns server mode so frontend can adapt UI.
-```json
-{ "byokMode": true, "hccEnabled": true, "maxMessagesPerRequest": 500 }
-```
-
-### `POST /api/chat`
-Header: `X-Groq-Api-Key: gsk_...` (BYOK mode only)
 ```json
 {
-  "messages": [{ "role": "user", "content": "..." }],
-  "model": "llama-3.1-70b",
-  "systemPrompt": "...",
-  "enableHCC": true
-}
-```
-**Response:**
-```json
-{
-  "message": { "role": "assistant", "content": "..." },
-  "hccStats": {
-    "tokensBefore": 45200,
-    "tokensAfter": 8100,
-    "compressionRatio": "82.1",
-    "compressionEvents": [{ "messagesCompressed": 4, "originalTokens": 3200, "compressedTokens": 410 }],
-    "fallback": false
-  },
-  "contextMeta": {
-    "model": "Llama 3.1 70B",
-    "contextLimit": 128000,
-    "promptTokens": 8100,
-    "completionTokens": 312,
-    "contextUsedPct": 6.33
-  }
+  "model": "gpt-oss-20b",
+  "enableHCC": true,
+  "messages": [
+    { "role": "user", "content": "How does a Redis expiration differ from eviction?" }
+  ]
 }
 ```
 
----
+The response includes `message`, `contextMeta` and `memoryStats`. When no retrieval or compression occurs, `memoryStats` is `null`. Requests accept up to 500 messages and 32,000 characters per message, subject to the 2 MB request body limit.
 
-## Environment Variables
+## Configuration
 
-| Variable | Default | Description |
-|---|---|---|
-| `NODE_ENV` | `development` | `development` or `production` |
-| `PORT` | `3001` | Server port |
-| `GROQ_API_KEY` | _(blank)_ | Set for server-key mode; blank = BYOK |
-| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated allowed CORS origins |
-| `RATE_LIMIT_CHAT_MAX` | `15` | Max chat requests per IP per minute |
-| `HCC_UTIL_CAP` | `0.82` | Trigger HCC at this context fill fraction |
-| `HCC_CHUNK_SIZE` | `4` | Messages per compression chunk |
-| `HCC_RECENCY_GUARD` | `6` | Recent messages always kept uncompressed |
-| `REQUEST_TIMEOUT_MS` | `30000` | Abort Groq API calls after this many ms |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3001` | Express port |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Allowed browser origins |
+| `HCC_UTIL_CAP` | `0.82` | Fraction of the context window used to calculate the input budget |
+| `HCC_RECENCY_GUARD` | `6` | Recent messages retained during retrieval |
+| `CF_PROXY` | `http://localhost:3001` | Vite development proxy target |
+| `VITE_API_URL` | Same origin | API base URL for a separately hosted frontend |
 
----
+See [backend configuration](backend/config/env.js) for timeout and rate limit defaults.
 
-## Production Checklist — All Done ✅
+## Browser tests
 
-- [x] Helmet security headers
-- [x] CORS locked to allowed origins
-- [x] Per-IP rate limiting (global + chat endpoint)
-- [x] Input validation with Zod
-- [x] API key never logged (pino redact)
-- [x] Accurate token counting (gpt-tokenizer)
-- [x] Retry with exponential backoff + Retry-After
-- [x] HCC fallback to truncation on compression failure
-- [x] Request timeout (prevents hanging connections)
-- [x] Graceful shutdown (SIGTERM/SIGINT)
-- [x] Uncaught exception + unhandled rejection handlers
-- [x] Non-root Docker user
-- [x] Docker health check
-- [x] nginx with gzip, security headers, SPA fallback, asset caching
-- [x] PM2 cluster config
-- [x] React Error Boundary
-- [x] Offline/network loss detection
-- [x] Server config awareness (BYOK vs server-key mode auto-detected)
-- [x] Structured JSON logging (pino)
-- [x] Environment config validates on startup, exits on bad config
-- [x] .gitignore (never commits .env, node_modules, dist)
+The [chat tests](tests/chat.cjs) use Chrome and the preview at `http://localhost:5174`. They simulate Groq responses at desktop and mobile widths. No API key is required.
 
----
+```sh
+npm install --prefix tests
+npm test --prefix tests
+```
 
-## References
+## Docker Compose
 
-- YaRN: Peng et al., 2023 — arxiv.org/abs/2309.00071
-- RoPE: Su et al., 2022 — arxiv.org/abs/2104.09864
-- Groq API: console.groq.com
+Build the frontend before starting Compose. Nginx serves `frontend/dist` and proxies API requests to Express.
 
-## Windows preview and chat checks
+```sh
+npm run build --prefix frontend
+docker compose up -d --build
+```
 
-With dependencies installed in frontend and backend, run `.\Start-ContextForge.ps1` from PowerShell at the repository root. Open http://localhost:5174. The preview binds the backend to loopback on port 3002. The Windows Groq client adds system certificates to Node's trusted roots when supported. Tested with Node 22.23.2.
-
-In Settings, use **Test connection** to check the selected model through Groq's model list. Save settings to use the key in this tab. A failed or stopped message offers Retry and Edit. Enter sends, Shift+Enter adds a line, and the composer remains available for the next draft.
-
-With the preview running and Chrome installed, run `npm install --prefix tests` once, then `npm test --prefix tests`. These isolated browser tests simulate provider responses at desktop and phone sizes. They do not use a real key.
+Open [localhost](http://localhost) or check [API health](http://localhost/health). Compose reads its variables from the repository root `.env`. Keep private credentials out of the Docker build context.
