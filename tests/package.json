@@ -1,0 +1,9 @@
+{
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "private": true,
+  "scripts": {
+    "test": "node chat.cjs"
+  }
+}

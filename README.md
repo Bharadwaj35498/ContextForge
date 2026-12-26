@@ -5,14 +5,24 @@ No fine-tuning. No GPU. Works with any model via Groq's free API.
 
 ---
 
+## Web workspace
+
+Open **Context lab** to rank paragraphs with the backend's TF-IDF retrieval engine. The lab processes text in a temporary store for each request and does not call Groq. **Use in chat** copies the selected passages into the draft for review.
+
+For live chat, set a Groq key in **Settings** or configure the backend environment. The browser keeps a user-supplied key in session storage. Chat history, including sent file contents, and the system prompt persist in local storage. Use **Search chats** (Ctrl+K) to reopen conversations. Example chats are built in and become separate conversations when continued.
+
+The context meter describes the last completed request. Open it to inspect token usage and any retrieval or compression statistics returned by the server. HCC can be switched off in the composer.
+
+For custom local ports, set backend environment variables `PORT`, `CF_HOST` and `ALLOWED_ORIGINS`. Set the frontend development variable `CF_PROXY` to the backend URL and run `npm run dev -- --port 5174` for a preview at http://localhost:5174.
+
 ## Quick Start (Local Dev)
 
 ```bash
 # 1. Get a free Groq key → https://console.groq.com/keys
 
 # 2. Clone & install
-git clone <your-repo>
-cd contextforge
+git clone https://github.com/Bharadwaj35498/ContextForge.git
+cd ContextForge
 cp backend/.env.example backend/.env
 # Edit backend/.env — paste your GROQ_API_KEY (or leave blank for BYOK mode)
 
@@ -210,3 +220,11 @@ Header: `X-Groq-Api-Key: gsk_...` (BYOK mode only)
 - YaRN: Peng et al., 2023 — arxiv.org/abs/2309.00071
 - RoPE: Su et al., 2022 — arxiv.org/abs/2104.09864
 - Groq API: console.groq.com
+
+## Windows preview and chat checks
+
+With dependencies installed in frontend and backend, run `.\Start-ContextForge.ps1` from PowerShell at the repository root. Open http://localhost:5174. The preview binds the backend to loopback on port 3002. The Windows Groq client adds system certificates to Node's trusted roots when supported. Tested with Node 22.23.2.
+
+In Settings, use **Test connection** to check the selected model through Groq's model list. Save settings to use the key in this tab. A failed or stopped message offers Retry and Edit. Enter sends, Shift+Enter adds a line, and the composer remains available for the next draft.
+
+With the preview running and Chrome installed, run `npm install --prefix tests` once, then `npm test --prefix tests`. These isolated browser tests simulate provider responses at desktop and phone sizes. They do not use a real key.

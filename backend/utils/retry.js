@@ -49,7 +49,7 @@ async function withRetry(fn, opts = {}) {
 function isRetryable(err) {
   const status = err.response?.status;
 
-  if (!status) return true; // network error
+  if (!status) return ["ECONNRESET", "EAI_AGAIN", "ECONNREFUSED"].includes(err.code);
   return [429, 500, 502, 503, 504].includes(status);
 }
 

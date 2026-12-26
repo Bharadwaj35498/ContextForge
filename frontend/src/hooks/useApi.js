@@ -34,19 +34,44 @@ export function useServerConfig() {
 /**
  * Send a chat message. Returns { data, error }.
  */
-export async function sendChatMessage({ messages, model, systemPrompt, enableHCC, apiKey, sessionId }) {
+export async function sendChatMessage({
+  messages,
+  model,
+  systemPrompt,
+  enableHCC,
+  apiKey,
+  sessionId,
+  signal,
+}) {
   const headers = { "Content-Type": "application/json" };
-  if (apiKey)   headers["X-Groq-Api-Key"] = apiKey;
-  if (sessionId) headers["X-Session-Id"]  = sessionId;
+  if (apiKey) headers["X-Groq-Api-Key"] = apiKey;
+  if (sessionId) headers["X-Session-Id"] = sessionId;
 
   const res = await fetch(`${BASE}/api/chat`, {
     method: "POST",
     headers,
     body: JSON.stringify({ messages, model, systemPrompt, enableHCC }),
-    signal: AbortSignal.timeout(35_000), // slightly longer than server timeout
+    signal: AbortSignal.any([signal, AbortSignal.timeout(65_000)]),
   });
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  const data = await res.json().catch(() => ({
+    error: "Server unavailable. Check your connection and retry.",
+  }));
+  if (!res.ok)
+    throw Object.assign(new Error(data.error || `HTTP ${res.status}`), {
+      unavailable: data.unavailable,
+    });
+  if (!data.message?.content) throw new Error("No reply received. Try again.");
   return data;
+}
+
+export async function testConnection(key) {
+  const res = await fetch(BASE + "/api/connection", {
+    method: "POST",
+    headers: key ? { "X-Groq-Api-Key": key } : {},
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Connection failed");
+  return data.models;
 }

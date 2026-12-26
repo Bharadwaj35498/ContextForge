@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { MODELS } = require("../utils/hcc");
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -12,7 +13,7 @@ const ChatRequestSchema = z.object({
     .array(MessageSchema)
     .min(1, "At least one message required")
     .max(500, "Too many messages — start a new session"),
-  model: z.enum(["llama-3.3-70b", "llama-3.1-8b", "llama3-70b"]).default("llama-3.3-70b"),
+  model: z.enum(Object.keys(MODELS)).default("gpt-oss-20b"),
   systemPrompt: z.string().max(4_000).default("You are a helpful assistant."),
   enableHCC: z.boolean().default(true),
 });

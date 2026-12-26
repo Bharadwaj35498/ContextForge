@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 94">
+<defs>
+<linearGradient id="side"><stop stop-color="#438aff"/><stop offset=".49" stop-color="#135bf5"/><stop offset=".51" stop-color="#0434ce"/><stop offset="1" stop-color="#1551ec"/></linearGradient>
+<linearGradient id="top" x2=".85" y2="1"><stop stop-color="#bbebff"/><stop offset=".42" stop-color="#68baff"/><stop offset="1" stop-color="#1952ff"/></linearGradient>
+<g id="plate"><path fill="url(#side)" d="M4 27v7q0 4 5 6l35 18q6 3 12 0l35-18q5-2 5-6v-7Z"/><path fill="url(#top)" stroke="#a5deff" stroke-width="1" d="M8 22 44 4q6-3 12 0l36 18q9 5 0 10L56 50q-6 3-12 0L8 32q-9-5 0-10Z"/></g></defs>
+<use href="#plate" y="32"/><use href="#plate" y="16"/><use href="#plate"/></svg>

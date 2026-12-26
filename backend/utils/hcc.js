@@ -1,6 +1,14 @@
 "use strict";
 
-const axios = require("axios");
+const tls = require("node:tls");
+const https = require("node:https");
+// Keep Node's bundled and extra roots, adding Windows trust only for Groq.
+const agent = process.platform === "win32" && tls.getCACertificates
+  ? new https.Agent({
+      ca: [...new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")])],
+    })
+  : undefined;
+const axios = require("axios").create({ httpsAgent: agent, maxRedirects: 0 });
 const { withRetry }                    = require("./retry");
 const { countTokens, countMessagesTokens } = require("./tokenizer");
 const { buildRagContext, indexMessage } = require("./ragMemory");
@@ -10,17 +18,19 @@ const GROQ_BASE = "https://api.groq.com/openai/v1";
 
 // ── Model Registry ────────────────────────────────────────────────────────────
 const MODELS = {
-  "llama-3.3-70b": { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B", contextTokens: 128000, speed: "fast"       },
-  "llama-3.1-8b":  { id: "llama-3.1-8b-instant",    label: "Llama 3.1 8B",  contextTokens: 128000, speed: "ultra-fast" },
-  "llama3-70b":    { id: "llama3-70b-8192",          label: "Llama 3 70B",   contextTokens: 8192,   speed: "medium"     },
+  "gpt-oss-20b": { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B", contextTokens: 131072 },
+  "gpt-oss-120b": { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B", contextTokens: 131072 },
+  "qwen-3.8-27b": { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B (preview)", contextTokens: 131072 },
+  "llama-3.3-70b": { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B", contextTokens: 131072, speed: "fast"       },
+  "llama-3.1-8b":  { id: "llama-3.1-8b-instant",    label: "Llama 3.1 8B",  contextTokens: 131072, speed: "ultra-fast" },
 };
 
 // ── Groq request wrapper ──────────────────────────────────────────────────────
-function makeGroqRequest(payload, apiKey, timeoutMs) {
+function makeGroqRequest(payload, apiKey, timeoutMs, signal) {
   return withRetry(
     () => axios.post(`${GROQ_BASE}/chat/completions`, payload, {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      timeout: timeoutMs,
+      timeout: timeoutMs, signal,
     }),
     { label: "groq-chat", attempts: 3, baseDelayMs: 1000 }
   );
@@ -38,7 +48,7 @@ async function compressChunk(messages, modelId, apiKey, timeoutMs) {
       `${GROQ_BASE}/chat/completions`,
       {
         model:      modelId,
-        max_tokens: 512,
+        max_completion_tokens: 512,
         temperature: 0,
         messages: [
           {
@@ -110,7 +120,7 @@ async function hccFallback(messages, systemPrompt, modelId, apiKey, contextLimit
 }
 
 // ── Main chat handler ─────────────────────────────────────────────────────────
-async function handleChat({ messages, modelKey, systemPrompt, enableHCC, sessionId, apiKey, config }) {
+async function handleChat({ messages, modelKey, systemPrompt, enableHCC, sessionId, apiKey, config, signal }) {
   const modelConfig = MODELS[modelKey];
   if (!modelConfig) throw new Error(`Unknown model: ${modelKey}`);
 
@@ -173,11 +183,11 @@ async function handleChat({ messages, modelKey, systemPrompt, enableHCC, session
   const groqRes = await makeGroqRequest(
     {
       model:      modelConfig.id,
-      max_tokens: 1024,
+      max_completion_tokens: 1024,
       messages:   [{ role: "system", content: systemPrompt }, ...processedMessages],
     },
     apiKey,
-    config.REQUEST_TIMEOUT_MS
+    config.REQUEST_TIMEOUT_MS, signal
   );
 
   const assistantMessage = groqRes.data.choices[0].message;
@@ -198,4 +208,11 @@ async function handleChat({ messages, modelKey, systemPrompt, enableHCC, session
   };
 }
 
-module.exports = { handleChat, MODELS };
+async function availableModels(apiKey) {
+  const { data } = await axios.get(GROQ_BASE + "/models", {
+    headers: { Authorization: "Bearer " + apiKey }, timeout: 10000,
+  });
+  return Object.keys(MODELS).filter(key => data.data.some(m => m.active !== false && m.id === MODELS[key].id));
+}
+
+module.exports = { handleChat, MODELS, availableModels };
